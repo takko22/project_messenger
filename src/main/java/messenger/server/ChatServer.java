@@ -56,7 +56,6 @@ public class ChatServer {
         if (args.length > 0) {
             port = Integer.parseInt(args[0]);
         }
-        DatabaseConfig.ensureInitialized();
         new ChatServer(port).start();
     }
 }
