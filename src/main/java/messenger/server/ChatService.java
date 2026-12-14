@@ -4,8 +4,10 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
 public class ChatService {
     private final Map<String, Recipient> online = new HashMap<>();
+
     public synchronized boolean addOnline(Recipient r) {
         String username = r.getUsername();
         if (username == null || online.containsKey(username)) {
@@ -18,11 +20,10 @@ public class ChatService {
         if (username != null) {
             online.remove(username);
         }
-    }
-
-    public synchronized boolean isOnline(String username) {
+    }public synchronized boolean isOnline(String username) {
         return username != null && online.containsKey(username);
     }
+
     public synchronized void broadcastToRoom(String room, String line, String exceptUsername) {
         for (Recipient r : online.values()) {
             if (room != null && room.equals(r.getCurrentRoom())) {
@@ -32,7 +33,7 @@ public class ChatService {
             }
         }
     }
-    public synchronized boolean sendprivate(String toUsername, String line) {
+    public synchronized boolean sendPrivate(String toUsername, String line) {
         Recipient target = online.get(toUsername);
         if (target == null) {
             return false;
@@ -40,8 +41,7 @@ public class ChatService {
         target.send(line);
         return true;
     }
-
-    public synchronized int countInoom(String room) {
+    public synchronized int countInRoom(String room) {
         int count = 0;
         for (Recipient r : online.values()) {
             if (room != null && room.equals(r.getCurrentRoom())) {
