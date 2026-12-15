@@ -1,5 +1,4 @@
 package messenger.server;
-
 import messenger.dao.MessageDao;
 import messenger.dao.RoomDao;
 import messenger.dao.UserDao;
@@ -9,16 +8,13 @@ import messenger.model.Message;
 import messenger.model.Room;
 import messenger.model.User;
 import messenger.protocol.CommandParser;
-
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.Socket;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.List;
-
 public class ClientHandler implements Runnable, Recipient {
     private final Socket socket;
     private final BufferedReader in;
@@ -39,7 +35,6 @@ public class ClientHandler implements Runnable, Recipient {
         this.in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
         this.out = new PrintWriter(socket.getOutputStream(), true);
     }
-
     @Override
     public void run() {
         CommandParser parser = new CommandParser();
@@ -102,7 +97,6 @@ public class ClientHandler implements Runnable, Recipient {
             }
         }
     }
-
     @Override
     public void send(String line) {
         out.println(line);
@@ -117,7 +111,6 @@ public class ClientHandler implements Runnable, Recipient {
     public String getCurrentRoom() {
         return currentRoom != null ? currentRoom.getName() : null;
     }
-
     private void handleRegister(Command c) throws SQLException {
         if (user != null) {
             send("ERROR You are already logged in");
@@ -134,7 +127,6 @@ public class ClientHandler implements Runnable, Recipient {
             send("ERROR Password must be at least 4 characters");
             return;
         }
-
         try {
             users.register(username, password);
             send("OK Registered. Please log in.");
@@ -142,7 +134,6 @@ public class ClientHandler implements Runnable, Recipient {
             send("ERROR " + e.getMessage());
         }
     }
-
     private void handleLogin(Command c) throws SQLException {
         if (user != null) {
             send("ERROR You are already logged in");
@@ -156,29 +147,26 @@ public class ClientHandler implements Runnable, Recipient {
             send("ERROR Wrong username or password");
             return;
         }
-
-        Room general = rooms.findOrCreate("general");
-        this.user = found;
-        this.currentRoom = general;
-
-        if (!chat.addOnline(this)) {
-            this.user = null;
-            this.currentRoom = null;
-            send("ERROR " + username + " is already logged in");
-            return;
+        Room generalRoom = rooms.findOrCreate("general");
+        synchronized (chat) {
+            if (chat.isOnline(found.getUsername())) {
+                send("ERROR " + found.getUsername() + " is already logged in");
+                return;
+            }
+            this.user = found;
+            this.currentRoom = generalRoom;
+            chat.addOnline(this);
         }
+        int countHere = chat.countInRoom("general");
+        send("OK Welcome " + user.getUsername() + "! You are in general. " + countHere + " online here.");
 
-        int count = chat.countInRoom("general");
-        send("OK Welcome " + username + "! You are in general. " + count + " online here.");
-
-        List<Message> history = messages.findLastInRoom(general.getId(), 20);
+        List<Message> history = messages.findLastInRoom(generalRoom.getId(), 20);
         for (Message m : history) {
             send("MSG " + m.format());
         }
 
-        chat.broadcastToRoom("general", "INFO " + username + " joined general", username);
+        chat.broadcastToRoom("general", "INFO " + user.getUsername() + " joined general", user.getUsername());
     }
-
     private void handleMsg(Command c) throws SQLException {
         String text = c.getArg(0);
         if (text.length() > 500) {
@@ -199,44 +187,41 @@ public class ClientHandler implements Runnable, Recipient {
             send("MSG " + m.format());
         }
     }
-
     private void handleUsers(Command c) {
-        List<String> onlineList = chat.onlineUsers();
-        send("OK Online: " + String.join(", ", onlineList));
+        List<String> online = chat.onlineUsers();
+        send("OK Online: " + String.join(", ", online));
     }
 
     private void handleJoin(Command c) throws SQLException {
-        String roomName = c.getArg(0).toLowerCase();
-        if (!roomName.matches("[a-z0-9-]{2,30}")) {
+        String requested = c.getArg(0).toLowerCase();
+        if (!requested.matches("[a-z0-9-]{2,30}")) {
             send("ERROR Room name must be 2-30 letters, digits or -");
             return;
         }
-        if (roomName.equals(currentRoom.getName())) {
-            send("ERROR You are already in " + roomName);
+        if (requested.equals(currentRoom.getName())) {
+            send("ERROR You are already in " + requested);
             return;
         }
-
+        Room targetRoom = rooms.findOrCreate(requested);
         String oldRoomName = currentRoom.getName();
-        Room newRoom = rooms.findOrCreate(roomName);
-        currentRoom = newRoom;
+
+        synchronized (chat) {
+            this.currentRoom = targetRoom;
+        }
 
         chat.broadcastToRoom(oldRoomName, "INFO " + user.getUsername() + " left " + oldRoomName, user.getUsername());
-        send("OK You are now in " + roomName);
+        send("OK You are now in " + targetRoom.getName());
 
-        List<Message> history = messages.findLastInRoom(newRoom.getId(), 20);
+        List<Message> history = messages.findLastInRoom(targetRoom.getId(), 20);
         for (Message m : history) {
             send("MSG " + m.format());
         }
 
-        chat.broadcastToRoom(roomName, "INFO " + user.getUsername() + " joined " + roomName, user.getUsername());
+        chat.broadcastToRoom(targetRoom.getName(), "INFO " + user.getUsername() + " joined " + targetRoom.getName(), user.getUsername());
     }
-
     private void handleRooms(Command c) throws SQLException {
         List<Room> allRooms = rooms.findAll();
-        List<String> names = new ArrayList<>();
-        for (int i = 0; i < allRooms.size(); i++) {
-            names.add(allRooms.get(i).getName());
-        }
+        List<String> names = allRooms.stream().map(Room::getName).toList();
         send("OK Rooms: " + String.join(", ", names));
     }
 
@@ -244,8 +229,12 @@ public class ClientHandler implements Runnable, Recipient {
         String targetUsername = c.getArg(0);
         String text = c.getArg(1);
 
-        if (targetUsername.equals(user.getUsername())) {
+        if (user.getUsername().equals(targetUsername)) {
             send("ERROR You cannot message yourself");
+            return;
+        }
+        if (text.length() > 500) {
+            send("ERROR Message is too long (max 500)");
             return;
         }
 
@@ -254,14 +243,8 @@ public class ClientHandler implements Runnable, Recipient {
             send("ERROR User " + targetUsername + " not found");
             return;
         }
-
         if (!chat.isOnline(targetUsername)) {
             send("ERROR " + targetUsername + " is not online");
-            return;
-        }
-
-        if (text.length() > 500) {
-            send("ERROR Message is too long (max 500)");
             return;
         }
 
@@ -273,14 +256,13 @@ public class ClientHandler implements Runnable, Recipient {
     private void handleQuit(Command c) {
         send("OK Bye!");
     }
-
     private void logout() {
         if (user != null) {
             String username = user.getUsername();
             String roomName = currentRoom != null ? currentRoom.getName() : null;
+            chat.removeOnline(username);
             user = null;
             currentRoom = null;
-            chat.removeOnline(username);
             if (roomName != null) {
                 chat.broadcastToRoom(roomName, "INFO " + username + " left " + roomName, username);
             }
