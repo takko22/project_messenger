@@ -1,7 +1,7 @@
 package messenger.protocol;
 
 import messenger.exception.InvalidCommandException;
-import messenger.server.Command;
+
 import java.util.ArrayList;
 import java.util.List;
 public class CommandParser {

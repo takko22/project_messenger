@@ -7,6 +7,7 @@ import messenger.exception.UsernameTakenException;
 import messenger.model.Message;
 import messenger.model.Room;
 import messenger.model.User;
+import messenger.protocol.Command;
 import messenger.protocol.CommandParser;
 import java.io.BufferedReader;
 import java.io.IOException;

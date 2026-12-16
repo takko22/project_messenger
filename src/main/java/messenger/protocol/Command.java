@@ -1,4 +1,4 @@
-package messenger.server;
+package messenger.protocol;
 import java.util.List;
 
 public class Command {
